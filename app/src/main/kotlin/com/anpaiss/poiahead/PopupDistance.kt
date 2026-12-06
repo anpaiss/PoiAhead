@@ -38,6 +38,23 @@ object PopupDistance {
         return if (r < 1000) "$r m" else "%.1f km".format(java.util.Locale.ROOT, r / 1000.0)
     }
 
+    /**
+     * A setting's distance on the settings screen: "400 m", "25 km", or "1310 ft", "16 mi" in the rider's unit.
+     * The settings stay metric inside; only their labels change.
+     */
+    fun option(distanceM: Double, imperial: Boolean = this.imperial): String {
+        if (imperial) {
+            val ft = (distanceM * M_TO_FT / 10.0).roundToInt() * 10
+            val mi = distanceM / M_PER_MI
+            return when {
+                ft < 1000 -> "$ft ft"
+                mi < 10.0 -> "%.1f mi".format(java.util.Locale.ROOT, mi)
+                else -> "${mi.roundToInt()} mi"
+            }
+        }
+        return if (distanceM < 1000.0) "${distanceM.roundToInt()} m" else "${(distanceM / 1000.0).roundToInt()} km"
+    }
+
     /** True once the rider is clearly past the closest point reached so far. */
     fun movingAway(distanceM: Double, minSeenM: Double): Boolean =
         distanceM > minSeenM + AWAY_HYSTERESIS_M

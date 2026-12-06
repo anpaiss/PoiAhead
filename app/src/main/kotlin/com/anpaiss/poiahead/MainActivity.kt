@@ -36,6 +36,13 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
+        // The distance options in the rider's unit (the extension reads it from the Karoo's profile)
+        listOf(R.id.rb_detour_50 to 50, R.id.rb_detour_100 to 100, R.id.rb_detour_200 to 200,
+            R.id.rb_radius_200m to 200, R.id.rb_radius_400m to 400, R.id.rb_radius_800m to 800,
+            R.id.rb_quiet_2 to 2_000, R.id.rb_quiet_5 to 5_000, R.id.rb_quiet_10 to 10_000,
+            R.id.rb_quiet_20 to 20_000, R.id.rb_quiet_30 to 30_000, R.id.rb_quiet_40 to 40_000,
+            R.id.rb_radius_10 to 10_000, R.id.rb_radius_25 to 25_000, R.id.rb_radius_50 to 50_000,
+        ).forEach { (id, m) -> findViewById<android.widget.RadioButton>(id).text = PopupDistance.option(m.toDouble()) }
         karoo = KarooSystemService(applicationContext).also { it.connect { } }
 
         val cbPopup = findViewById<CheckBox>(R.id.cb_popup)
@@ -242,8 +249,8 @@ class MainActivity : AppCompatActivity() {
             }
             val done = covered
             runOnUiThread {
-                tvHome.text = if (done) getString(R.string.home_area_ok, radiusKm)
-                              else getString(R.string.home_area_pending, radiusKm)
+                tvHome.text = if (done) getString(R.string.home_area_ok, PopupDistance.option(radiusKm * 1000.0))
+                              else getString(R.string.home_area_pending, PopupDistance.option(radiusKm * 1000.0))
                 refreshStatus()
             }
         }.start()

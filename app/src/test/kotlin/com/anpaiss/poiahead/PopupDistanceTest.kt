@@ -43,4 +43,13 @@ class PopupDistanceTest {
         assertEquals("1.2 mi", PopupDistance.format(2000.0, imperial = true))
         assertEquals("150 m", PopupDistance.format(150.0, imperial = false))
     }
+
+    @Test
+    fun `the settings' options in the rider's unit`() {
+        assertEquals("400 m", PopupDistance.option(400.0, imperial = false))
+        assertEquals("25 km", PopupDistance.option(25_000.0, imperial = false))
+        assertEquals("660 ft", PopupDistance.option(200.0, imperial = true))
+        assertEquals("1.2 mi", PopupDistance.option(2_000.0, imperial = true))
+        assertEquals("16 mi", PopupDistance.option(25_000.0, imperial = true))
+    }
 }

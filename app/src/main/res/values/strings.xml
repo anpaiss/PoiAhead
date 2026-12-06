@@ -39,8 +39,8 @@
     <string name="network_wifi_connected">Wi‑Fi connected</string>
     <string name="preload_reason_server">no Overpass server answered, try again in a few minutes.\n%1$s</string>
     <string name="preload_reason_unknown">check the connection.</string>
-    <string name="home_area_ok">Home area (%1$d km): downloaded ✓</string>
-    <string name="home_area_pending">Home area (%1$d km): not downloaded yet — needs a connection</string>
+    <string name="home_area_ok">Home area (%1$s): downloaded ✓</string>
+    <string name="home_area_pending">Home area (%1$s): not downloaded yet — needs a connection</string>
     <string name="home_area_none">Home area: no Home POI saved on the Karoo</string>
 
     <!-- Popup -->
