@@ -25,6 +25,16 @@ Each of the three can be switched off in the app, and the popup alerts also from
 
 ![The Water Ahead data page](docs/page.png)
 
+## What's new in the next version (not released yet)
+
+- **Feet and miles** when the Karoo's profile is set to imperial: popup, page, alert and the distance options in the settings.
+- **Faster downloads on Wi-Fi**: one request for the whole area instead of up to about a hundred.
+- **Fixes**
+  - After a navigated route ends, the fountains of the free ride that follows are shown again (they were all treated as a detour from the old route).
+  - A fountain that is both an OpenStreetMap fountain and a water POI of your route or account is shown once.
+  - A popup that never appeared, because another extension's popup was on screen, no longer blocks the next one for the cooldown.
+  - The app and the extension no longer overwrite each other's downloaded areas.
+
 ## What's new in 1.2.3
 
 - **One popup at a time with the other extensions by the same author.** When a fountain comes up while another popup is on screen, BetterETA's mandatory arrival time for one, the water popup waits instead of covering it, and appears as soon as the other one is closed or times out. While it waits the distance keeps being recomputed, so it shows the right number when it appears; its beep and its 25 seconds start only then. If the fountain is behind you by the time the screen is free, the popup is dropped. It works with BetterETA 1.1 or later (shared library [KarooSwitches](https://github.com/anpaiss/KarooSwitches) 0.4.0); popups of other extensions and of the Karoo itself do not take part.
