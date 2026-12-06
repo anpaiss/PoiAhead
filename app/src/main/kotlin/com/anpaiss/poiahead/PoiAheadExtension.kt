@@ -21,6 +21,7 @@ import io.hammerhead.karooext.models.RideState
 import io.hammerhead.karooext.models.ShowSymbols
 import io.hammerhead.karooext.models.StreamState
 import io.hammerhead.karooext.models.Symbol
+import io.hammerhead.karooext.models.UserProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,6 +68,11 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
     @Volatile private var routeTotalDistM = -1.0
     @Volatile private var routeName = ""
     @Volatile private var rejoinActive = false
+    /**
+     * A route is being followed now. Idle keeps the last route in memory (its POIs stay useful), but its polyline
+     * must not judge the fountains of a free ride after the navigation stopped (Gemini 5.A.1, 6/12/2026).
+     */
+    @Volatile private var navigating = false
     @Volatile private var routePois: List<Symbol.POI> = emptyList()
 
     // ── Shadow "ahead along the route" (phase 2/3): computed, logged, never acted on ──
@@ -90,7 +96,7 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
     @Volatile private var routePoints: List<Pair<Double, Double>> = emptyList()
     @Volatile private var rideActive = false
     @Volatile private var rideDistanceM = -1.0
-    private var lastRoutePolyline = ""
+    @Volatile private var lastRoutePolyline = ""
 
     // Anti-spam popup: per ogni POI l'orario dell'ultimo avviso (ri-arma dopo
     // REARM_MS: nei giri andata/ritorno la stessa fontana torna utile) + cooldown
@@ -113,13 +119,18 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         private const val AROUND_REFRESH_MS   = 600_000L // ricontrolla copertura ogni 10 min
         private const val MAP_MAX_POIS        = 50
         private const val MAP_RANGE_M         = 10_000.0
-        private const val NEARBY_REUSE_M      = 20.0
+        private const val NEARBY_REUSE_M      = 20.0   // standing or not recording: the CPU saving of 3/11/2026
+        private const val NEARBY_REUSE_RIDE_M = 5.0    // riding: 20 m froze the list for 10 s on a climb (Gemini)
+        /** An OSM fountain this close to a route or account water POI is the same fountain: one row, one alert. */
+        private const val SAME_POI_M          = 25.0
         private const val PAGE_ROWS           = 10
         private const val POS_SAVE_MIN_MOVE_M = 500.0
         private const val SNAPSHOT_TICKS      = 12       // log timeline ogni ~60s
         // Corridor for the route projection: wider than any alert threshold so
         // the data page can still show "off route" fountains with their detour.
         private const val PROJECT_MAX_DETOUR_M = 500.0
+
+        @Volatile private var crashHandlerSet = false
     }
 
     override val types by lazy {
@@ -136,8 +147,9 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         PoiAheadLogger.shared = logger
         prefs.sp.registerOnSharedPreferenceChangeListener(popupPrefListener)
         karooSystem = KarooSystemService(applicationContext)
-        // SDK channel first — it also works over the phone's BT link — direct HTTP as fallback.
-        repo   = PoiRepository(applicationContext, logger, listOf(SdkTransport(karooSystem), DirectTransport()))
+        // On the Karoo's own internet the direct transport first (one request for the whole box); else the SDK
+        // channel, which also works over the phone's BT link (Gemini 5.A.2).
+        repo   = PoiRepository(applicationContext, logger, Transports.ordered(applicationContext, karooSystem))
         popup  = PopupController(applicationContext, logger, ::onNavigateTo, ::onDismissed)
         sampleLog = SampleLog(applicationContext)
         logger.log("SYS  ", "Sample log: ${sampleLog.path}")
@@ -146,10 +158,14 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
             val pi = packageManager.getPackageInfo(packageName, 0)
             logger.log("SYS  ", "Versione: ${pi.versionName} (${pi.longVersionCode})")
         }
-        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, t ->
-            logger.logError("CRASH", "Eccezione non gestita su ${thread.name}", t)
-            prevHandler?.uncaughtException(thread, t)
+        // Once per process: a service created again would wrap its own handler again
+        if (!crashHandlerSet) {
+            crashHandlerSet = true
+            val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, t ->
+                PoiAheadLogger.shared?.logError("CRASH", "Eccezione non gestita su ${thread.name}", t)
+                prevHandler?.uncaughtException(thread, t)
+            }
         }
 
         karooSystem.connect { connected ->
@@ -171,6 +187,8 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
             // own distancesAlongRoute) are the references phase 2 is judged on.
             // Captured before the early returns: a rejoin update arrives with
             // the same polyline and must still be seen.
+            navigating = nav is OnNavigationState.NavigationState.NavigatingRoute ||
+                nav is OnNavigationState.NavigationState.NavigatingToDestination
             when (nav) {
                 is OnNavigationState.NavigationState.NavigatingRoute -> {
                     routeName       = nav.name
@@ -255,6 +273,13 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
                 }
                 karooOnRoute = v[DataType.Field.ON_ROUTE]
             }
+        }
+
+        // ── Unità del profilo: miglia e piedi per chi le ha scelte sul Karoo (Gemini 5.B.1) ──
+        consumerIds += karooSystem.addConsumer { p: UserProfile ->
+            val imperial = p.preferredUnit.distance == UserProfile.PreferredUnit.UnitType.IMPERIAL
+            if (imperial != PopupDistance.imperial) logger.log("SYS  ", "Unità distanze: ${if (imperial) "imperiali" else "metriche"}")
+            PopupDistance.imperial = imperial
         }
 
         // ── Pagina attiva: gate di visibilità per i redraw della pagina dati ──
@@ -348,7 +373,7 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         // Water from every source: the OSM cache plus the route's own and the
         // account's water POIs. Other types are carried for the log only.
         val osm = repo.allPois()
-        val all = osm + routePoiList.filter { it.isWater } + accountPois.filter { it.isWater }
+        val all = withoutDuplicates(osm, routePoiList.filter { it.isWater } + accountPois.filter { it.isWater })
         if (all.isEmpty()) {
             pageState.value = PoiPageState(enabled = prefs.pageEnabled,
                 status = "No POI data — ride with phone connected once")
@@ -406,18 +431,37 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
     // NEARBY_REUSE_M of the last one: the last list is still right.
     private var nearbyCache: List<NearbyPoi> = emptyList()
     private var nearbyKey: Triple<Int, Double, Double>? = null
+    private var nearbyOsm: List<Poi>? = null
 
     private fun nearbyFor(osm: List<Poi>, all: List<Poi>, pos: Pair<Double, Double>): List<NearbyPoi> {
-        val sig = System.identityHashCode(osm) * 31 + all.size * 7 +
-            routePoiList.hashCode() * 17 + accountPois.hashCode()
+        // the OSM list is the same object until the cache changes: compared by reference
+        val sig = all.size * 7 + routePoiList.hashCode() * 17 + accountPois.hashCode()
         val k = nearbyKey
-        if (k != null && k.first == sig &&
-            GeoUtils.haversineM(k.second, k.third, pos.first, pos.second) < NEARBY_REUSE_M
+        val reuseM = if (rideActive) NEARBY_REUSE_RIDE_M else NEARBY_REUSE_M
+        if (k != null && osm === nearbyOsm && k.first == sig &&
+            GeoUtils.haversineM(k.second, k.third, pos.first, pos.second) < reuseM
         ) return nearbyCache
         val range = maxOf(MAP_RANGE_M, prefs.alertRadiusM.toDouble())
         nearbyCache = GeoUtils.nearbySorted(all, pos.first, pos.second, range, PAGE_ROWS)
         nearbyKey = Triple(sig, pos.first, pos.second)
+        nearbyOsm = osm
         return nearbyCache
+    }
+
+    // The OSM cache with the route's and the account's water: an OSM fountain within SAME_POI_M of one of those is
+    // dropped, the route or account one keeps its name (Gemini 5.B.2). Built again only when one of the lists changed.
+    private var mergedKey: Triple<List<Poi>, Int, Int>? = null
+    private var merged: List<Poi> = emptyList()
+
+    private fun withoutDuplicates(osm: List<Poi>, own: List<Poi>): List<Poi> {
+        val k = mergedKey
+        if (k != null && k.first === osm && k.second == own.size && k.third == own.hashCode()) return merged
+        val out = if (own.isEmpty()) osm else osm.filter { o ->
+            own.none { GeoUtils.haversineM(o.lat, o.lng, it.lat, it.lng) <= SAME_POI_M }
+        } + own
+        mergedKey = Triple(osm, own.size, own.hashCode())
+        merged = out
+        return out
     }
 
     /** Un log per coppia (poi, motivo): spiega nei log perché un popup non è scattato. */
@@ -443,7 +487,8 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         }
         if (now - lastAlertMs < COOLDOWN_MS) return AlertDecision(null, "cooldown")  // transitorio: niente log
 
-        val route = routePoints
+        // Navigation stopped: the last route stays in memory but is not the road being ridden (Gemini 5.A.1)
+        val route = if (navigating) routePoints else emptyList()
         // Fuori route (ON_ROUTE=0 o rientro in corso) la deviazione dalla polyline
         // non dice nulla su dove siamo: giro 12/09, passati a 6–26 m da cinque
         // fontane del paese, tutte scartate con "detour 179–863 m". Vale la
@@ -470,6 +515,9 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         } ?: return AlertDecision(null, rejected)
 
         alertedAt[candidate.poi.id] = now
+        // The cooldown starts now, so the next ticks do not queue more popups; given back when the popup is
+        // dropped while waiting for its turn (the fountain left behind): it was never seen (Gemini 5.A.5)
+        val prevAlertMs = lastAlertMs
         lastAlertMs = now
         logger.log("ALERT", "POI ${candidate.poi.id} (${candidate.poi.name ?: "senza nome"}) " +
             "a ${candidate.distanceM.toInt()}m — popup=${popup.canShow()}")
@@ -489,7 +537,10 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         }
         if (popup.canShow()) {
             // Il bip quando il popup si vede: può aspettare il popup di un'altra estensione
-            popup.show(candidate.poi, candidate.distanceM, onShown = ::beep)
+            popup.show(candidate.poi, candidate.distanceM, onShown = ::beep, onDropped = {
+                if (lastAlertMs == now) lastAlertMs = prevAlertMs
+                logger.log("ALERT", "POI ${candidate.poi.id}: popup mai mostrato (superata in attesa del turno), cooldown restituito")
+            })
         } else {
             // Fallback senza permesso overlay: alert nativo, solo informativo
             karooSystem.dispatch(
@@ -497,7 +548,7 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
                     id            = "poi-ahead-${candidate.poi.id}",
                     icon          = R.drawable.ic_launcher,
                     title         = candidate.poi.name ?: "Water fountain",
-                    detail        = "in ${formatDistance(candidate.distanceM)}",
+                    detail        = "in ${PopupDistance.format(candidate.distanceM)}",
                     autoDismissMs = 15_000L,
                     backgroundColor = R.color.alert_bg,
                     textColor     = R.color.alert_text,
@@ -545,6 +596,7 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
      * one place and 0.0 in another), so the CSV keeps the raw value to settle it.
      */
     private fun karooRoutePositionM(): Double? {
+        if (!navigating) return null
         if (routeTotalDistM <= 0.0 || karooDistToDestM < 0.0 || rejoinActive) return null
         if (karooOnRoute == 0.0) return null
         return (routeTotalDistM - karooDistToDestM).coerceIn(0.0, routeTotalDistM)
@@ -680,8 +732,9 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         var shownIds = emptySet<String>()
         scope.launch {
             mapState.collect { pois ->
-                logger.log("MAP", "ShowSymbols: ${pois.size} fontane OSM entro ${MAP_RANGE_M.toInt() / 1000} km")
-                val symbols = pois.map { p ->
+                // Riding, the order of the nearest changes at every tick with the same fountains: only the new
+                // symbols go out, the gone ones are hidden (Gemini 5.A.6)
+                val symbols = pois.filter { "poi-ahead-${it.id}" !in shownIds }.map { p ->
                     Symbol.POI(
                         id   = "poi-ahead-${p.id}",
                         lat  = p.lat,
@@ -690,8 +743,10 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
                         name = p.name ?: "Water",
                     )
                 }
-                val ids = symbols.map { it.id }.toSet()
+                val ids = pois.map { "poi-ahead-${it.id}" }.toSet()
                 val removed = shownIds - ids
+                if (removed.isEmpty() && symbols.isEmpty()) return@collect
+                logger.log("MAP", "Mappa: ${ids.size} fontane OSM entro ${MAP_RANGE_M.toInt() / 1000} km (+${symbols.size} −${removed.size})")
                 if (removed.isNotEmpty()) emitter.onNext(HideSymbols(removed.toList()))
                 if (symbols.isNotEmpty()) emitter.onNext(ShowSymbols(symbols))
                 shownIds = ids
@@ -699,9 +754,6 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         }
         emitter.setCancellable { scope.cancel() }
     }
-
-    private fun formatDistance(m: Double): String =
-        if (m < 1000) "${m.toInt()} m" else "%.1f km".format(m / 1000.0)
 
     override fun onDestroy() {
         logger.log("SYS  ", "=== PoiAhead fermato ===")

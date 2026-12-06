@@ -17,8 +17,6 @@ import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import io.hammerhead.karooext.KarooSystemService
-import org.json.JSONObject
-import java.io.File
 
 /** Impostazioni: superfici attive, deviazione massima, permesso overlay. */
 class MainActivity : AppCompatActivity() {
@@ -29,14 +27,16 @@ class MainActivity : AppCompatActivity() {
     // transport alone they failed on a Karoo linked to the phone over Bluetooth
     // (issue #1, 17/10/2026: "Download failed" with a working connection). The SDK
     // channel is tried first, like in the extension.
-    private val karoo  by lazy { KarooSystemService(applicationContext).also { it.connect { } } }
-    private val repo   by lazy { PoiRepository(applicationContext, logger, listOf(SdkTransport(karoo), DirectTransport())) }
+    // Connected in onCreate (Gemini 5.A.4): lazily it connected on the first download, or in onDestroy
+    private lateinit var karoo: KarooSystemService
+    private val repo   by lazy { PoiRepository(applicationContext, logger, Transports.ordered(applicationContext, karoo)) }
     private val testPopup by lazy { PopupController(applicationContext, logger, {}, { _, _ -> }) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
+        karoo = KarooSystemService(applicationContext).also { it.connect { } }
 
         val cbPopup = findViewById<CheckBox>(R.id.cb_popup)
         val cbBeep  = findViewById<CheckBox>(R.id.cb_beep)
@@ -274,11 +274,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshStatus() {
+        // the cache can be megabytes: counted off the main thread (Gemini 5.A.3)
+        Thread {
+            val cached = runCatching { repo.size() }.getOrDefault(0)
+            runOnUiThread { if (!isDestroyed) showStatus(cached) }
+        }.start()
+    }
+
+    private fun showStatus(cached: Int) {
         val overlay = if (Settings.canDrawOverlays(this)) "granted" else "missing"
-        val cached = runCatching {
-            val f = File(filesDir, "poi_cache.json")
-            if (f.exists()) JSONObject(f.readText()).optJSONArray("pois")?.length() ?: 0 else 0
-        }.getOrDefault(0)
         val position = when {
             prefs.lastKnownLocation != null -> "known"
             prefs.homeLocation != null      -> "from Home POI"

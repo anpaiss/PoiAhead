@@ -49,9 +49,9 @@ class PopupController(
     private var lastLabel = ""
     private var awayLogged = false
     private val turn = PopupTurn(context, "poiahead.poi") { logger.log("POPUP", it) }
-    // Ultimo fix GPS, per ricalcolare la distanza di un popup in attesa del turno
-    @Volatile private var lastLat = Double.NaN
-    @Volatile private var lastLng = Double.NaN
+    // Ultimo fix GPS, per ricalcolare la distanza di un popup in attesa del turno: lat e lng insieme (Gemini 5.A.5)
+    @Volatile private var lastPos: Pair<Double, Double>? = null
+    private var autoDismissTask: Runnable? = null
 
     companion object {
         private const val AUTO_DISMISS_MS = 25_000L
@@ -61,16 +61,17 @@ class PopupController(
 
     fun canShow(): Boolean = Settings.canDrawOverlays(context)
 
-    /** Mostra il popup per [poi], poi [onShown]. Chiamabile da qualsiasi thread. */
-    fun show(poi: Poi, distanceM: Double, onShown: () -> Unit = {}) {
+    /**
+     * Mostra il popup per [poi], poi [onShown]; [onDropped] se la fontana resta alle spalle mentre aspetta il turno
+     * (il popup non si vedrà). Chiamabile da qualsiasi thread.
+     */
+    fun show(poi: Poi, distanceM: Double, onShown: () -> Unit = {}, onDropped: () -> Unit = {}) {
         var nowM = distanceM
         var minM = distanceM
         turn.request(PopupTurn.PRIORITY_POI, AUTO_DISMISS_MS, stillWanted = {
-            val lat = lastLat
-            val lng = lastLng
-            if (!lat.isNaN()) nowM = GeoUtils.haversineM(lat, lng, poi.lat, poi.lng)
+            lastPos?.let { (lat, lng) -> nowM = GeoUtils.haversineM(lat, lng, poi.lat, poi.lng) }
             if (nowM < minM) minM = nowM
-            !PopupDistance.movingAway(nowM, minM)
+            (!PopupDistance.movingAway(nowM, minM)).also { if (!it) onDropped() }
         }) { showOnMain(poi, nowM, onShown) }
     }
 
@@ -83,8 +84,7 @@ class PopupController(
      * una lettura volatile. Chiamabile da qualsiasi thread.
      */
     fun onPosition(lat: Double, lng: Double) {
-        lastLat = lat
-        lastLng = lng
+        lastPos = lat to lng
         val poi = currentPoi ?: return
         val d = GeoUtils.haversineM(lat, lng, poi.lat, poi.lng)
         handler.post { updateDistanceOnMain(poi, d) }
@@ -211,7 +211,10 @@ class PopupController(
                 awayLogged      = false
                 currentPoi      = poi
                 logger.log("POPUP", "Mostrato: POI ${poi.id} a ${dist}")
-                handler.postDelayed({ autoDismiss(poi) }, AUTO_DISMISS_MS)
+                // its own timer: a popup that replaced another one (TEST POPUP twice) must not go with the first's
+                val task = Runnable { autoDismiss(poi) }
+                autoDismissTask = task
+                handler.postDelayed(task, AUTO_DISMISS_MS)
                 onShown()
             }
             .onFailure { e ->
@@ -233,6 +236,8 @@ class PopupController(
     }
 
     private fun removeView() {
+        autoDismissTask?.let { handler.removeCallbacks(it) }
+        autoDismissTask = null
         currentView?.let { v -> runCatching { windowManager?.removeView(v) } }
         currentView = null
         currentPoi  = null

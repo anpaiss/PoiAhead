@@ -71,6 +71,8 @@ object OverpassClient {
             } catch (e: IOException) {
                 failures[host] = e.message ?: e.javaClass.simpleName
                 log("Overpass via ${t.name} @$host fallita: ${e.message}")
+                // No network on this transport: the other servers cannot be reached either (Gemini 5.A.2)
+                if (reasonWords(failures[host]!!) == "no network") break
             }
         }
         throw OverpassFailure(failures)

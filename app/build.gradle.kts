@@ -73,7 +73,8 @@ val generateManifest by tasks.registering {
     inputs.property("notes", notes)
     outputs.file(out)
     doLast {
-        fun q(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+        fun q(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+            .replace("\r", "\\r").replace("\t", "\\t") + "\""
         out.asFile.writeText(
             """
             {

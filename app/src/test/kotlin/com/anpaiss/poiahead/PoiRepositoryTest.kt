@@ -123,17 +123,22 @@ class PoiRepositoryTest {
 
     @Test
     fun `a failure keeps one reason per server and knows when the Karoo is offline`() {
+        var dnsCalls = 0
         val dns = object : HttpTransport {
             override val name = "sdk"
             override val maxResponseBytes: Int? = 100_000
-            override fun post(url: String, formBody: String, timeoutMs: Int): ByteArray =
+            override fun post(url: String, formBody: String, timeoutMs: Int): ByteArray {
+                dnsCalls++
                 throw IOException("sdk: Unable to resolve host \"${OverpassClient.hostOf(url)}\": No address associated with hostname")
+            }
         }
         val r = PoiRepository(File(tmp.root, "poi_cache.json"), null, listOf(dns, dns))
         assertFalse(r.ensureCovered(bboxA))
         val f = r.lastFailure!!
         assertTrue(f.offline)
-        assertEquals(OverpassClient.ENDPOINTS.map { OverpassClient.hostOf(it) }, f.failures.keys.toList())
+        // no network on a transport: its other servers are not tried (Gemini 5.A.2), one call per transport
+        assertEquals(2, dnsCalls)
+        assertEquals(listOf(OverpassClient.hostOf(OverpassClient.ENDPOINTS.first())), f.failures.keys.toList())
         assertEquals("overpass-api.de: no network", f.lines().lines().first())
 
         val busy = object : HttpTransport {
@@ -154,5 +159,21 @@ class PoiRepositoryTest {
                    "z.overpass-api.de: no answer in 60 s", "overpass.private.coffee: unreachable"),
             g.lines().lines(),
         )
+    }
+
+    @Test
+    fun `two repositories on one file keep each other's areas`() {
+        val file = File(tmp.root, "poi_cache.json")
+        val app = repo(overpass(1L to "Fontana"), file = file)
+        val ext = repo(overpass(2L to null), file = file)
+        assertTrue(ext.isCovered(bboxA).not())
+        assertTrue(app.ensureCovered(bboxA))
+        file.setLastModified(file.lastModified() - 2_000)   // the other instance's save, seen as a change
+        assertTrue(ext.ensureCovered(bboxB))
+        // the extension's save did not drop the area and the POI the app downloaded
+        assertTrue(ext.isCovered(bboxA))
+        assertEquals(listOf("1", "2"), ext.allPois().map { it.id })
+        assertTrue(app.isCovered(bboxB))
+        assertEquals(2, app.size())
     }
 }

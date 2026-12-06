@@ -36,4 +36,11 @@ class PopupDistanceTest {
         assertTrue(PopupDistance.movingAway(60.0, 15.0))
         assertEquals("60 m \u00B7 moving away", PopupDistance.label(60.0, 15.0))
     }
+
+    @Test
+    fun `feet and miles for the riders who chose them`() {
+        assertEquals("490 ft", PopupDistance.format(150.0, imperial = true))
+        assertEquals("1.2 mi", PopupDistance.format(2000.0, imperial = true))
+        assertEquals("150 m", PopupDistance.format(150.0, imperial = false))
+    }
 }

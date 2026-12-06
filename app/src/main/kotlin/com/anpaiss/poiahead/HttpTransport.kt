@@ -1,5 +1,8 @@
 package com.anpaiss.poiahead
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.models.HttpResponseState
 import io.hammerhead.karooext.models.OnHttpResponse
@@ -105,4 +108,25 @@ class SdkTransport(private val karoo: KarooSystemService) : HttpTransport {
         if (r.statusCode != 200) throw IOException("HTTP ${r.statusCode}")
         return r.body ?: throw IOException("sdk: empty body")
     }
+}
+
+/**
+ * Which transport first, asked at every download (Gemini 5.A.2, 6/12/2026). The SDK channel caps answers at 100 KB:
+ * a 50 km Home area became ~117 Overpass requests in a row, even on the home Wi-Fi where the direct transport needs
+ * one. So the direct one first when the Karoo itself has a validated internet link; else the SDK channel first, the
+ * only one that reaches the phone over BT.
+ */
+object Transports {
+    fun ordered(context: Context, karoo: KarooSystemService): () -> List<HttpTransport> {
+        val app = context.applicationContext
+        val sdk = SdkTransport(karoo)
+        val direct = DirectTransport()
+        return { if (ownInternet(app)) listOf(direct, sdk) else listOf(sdk, direct) }
+    }
+
+    private fun ownInternet(context: Context): Boolean = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
 }

@@ -37,6 +37,7 @@ class SampleLog(context: Context) {
     private val tsFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val channel = Channel<String>(Channel.UNLIMITED)
+    private var writer: kotlinx.coroutines.Job? = null
     private var writeFailLogged = false
 
     companion object {
@@ -124,7 +125,7 @@ class SampleLog(context: Context) {
     init {
         val dir = context.getExternalFilesDir(null) ?: context.filesDir
         file = File(dir, "poi_ahead_samples.csv")
-        startWriter()
+        writer = startWriter()
     }
 
     val path: String get() = file.absolutePath
@@ -143,7 +144,8 @@ class SampleLog(context: Context) {
 
     fun close() {
         channel.close()
-        scope.cancel()
+        // the writer drains what is queued (the last "# ride" line) and ends: then the scope (Gemini 5.B.4)
+        writer?.invokeOnCompletion { scope.cancel() } ?: scope.cancel()
     }
 
     // ── private ──────────────────────────────────────────────────────────

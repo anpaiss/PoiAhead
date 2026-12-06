@@ -23,7 +23,17 @@ object PopupDistance {
         if (distanceM >= 100.0) (distanceM / 10.0).roundToInt() * 10
         else (distanceM / 5.0).roundToInt() * 5
 
-    fun format(distanceM: Double): String {
+    /** The rider's distance unit on the Karoo (UserProfile), set by the extension: feet and miles when true. */
+    @Volatile var imperial = false
+
+    private const val M_TO_FT = 3.280840
+    private const val M_PER_MI = 1609.344
+
+    fun format(distanceM: Double, imperial: Boolean = this.imperial): String {
+        if (imperial) {
+            val ft = rounded(distanceM * M_TO_FT)
+            return if (ft < 1000) "$ft ft" else "%.1f mi".format(java.util.Locale.ROOT, distanceM / M_PER_MI)
+        }
         val r = rounded(distanceM)
         return if (r < 1000) "$r m" else "%.1f km".format(java.util.Locale.ROOT, r / 1000.0)
     }

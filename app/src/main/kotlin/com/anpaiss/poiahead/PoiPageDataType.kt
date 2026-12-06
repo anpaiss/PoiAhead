@@ -166,7 +166,7 @@ class PoiPageDataType(
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, HEADER_SP, dm)
             letterSpacing = 0.1f
         }
-        val room = cellWidthPx - 2 * 10 * dm.density - 4 * dm.density   // a little air for rounding
+        val room = (cellWidthPx - 2 * 10 * dm.density - 4 * dm.density).coerceAtLeast(0f)   // a little air for rounding
         return TextUtils.ellipsize(text, paint, room, TextUtils.TruncateAt.END).toString()
     }
 
@@ -175,10 +175,7 @@ class PoiPageDataType(
         state.nearby.isEmpty() -> PageView(state.status, emptyList())
         else -> PageView(
             null,
-            state.nearby.take(MAX_ROWS).map { (it.poi.name ?: "Water fountain") to formatDistance(it.distanceM) },
+            state.nearby.take(MAX_ROWS).map { (it.poi.name ?: "Water fountain") to PopupDistance.format(it.distanceM) },
         )
     }
-
-    private fun formatDistance(m: Double): String =
-        if (m < 1000) "${m.toInt()} m" else "%.1f km".format(m / 1000.0)
 }

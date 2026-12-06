@@ -16,14 +16,15 @@ class PoiRepository internal constructor(
     /** The cache file itself: the app passes its filesDir one, tests a temp file. */
     private val file: File,
     private val logger: PoiAheadLogger?,
-    /** Tried in order; see [HttpTransport]. The activity has no SDK service, so direct only. */
-    private val transports: List<HttpTransport>,
+    /** Tried in order, the order asked at each download ([Transports.ordered]); see [HttpTransport]. */
+    private val transports: () -> List<HttpTransport>,
 ) {
+    internal constructor(file: File, logger: PoiAheadLogger?, transports: List<HttpTransport>) : this(file, logger, { transports })
 
     constructor(
         context: Context,
         logger: PoiAheadLogger,
-        transports: List<HttpTransport> = listOf(DirectTransport()),
+        transports: () -> List<HttpTransport>,
     ) : this(File(context.filesDir, "poi_cache.json"), logger, transports)
 
     private data class Area(val s: Double, val w: Double, val n: Double, val e: Double, val ts: Long)
@@ -37,6 +38,12 @@ class PoiRepository internal constructor(
     companion object {
         private const val TTL_MS = 30L * 24 * 3600 * 1000  // 30 giorni
         private const val MAX_AREAS = 30
+        /**
+         * The extension and the app each have a repository on the same file (Gemini 5.A.3): one lock for both, so a
+         * save reads the other's areas first instead of writing over them, and one download at a time in the process.
+         */
+        private val fileLock = Any()
+        @Volatile private var fetchInFlight = false
     }
 
     init {
@@ -44,10 +51,8 @@ class PoiRepository internal constructor(
         logger?.log("CACHE", "Cache: ${pois.size} POI, ${areas.size} aree coperte")
     }
 
-    @Synchronized
-    fun allPois(): List<Poi> {
-        // Il preload manuale (MainActivity) scrive il file da un'altra istanza:
-        // se è cambiato su disco, ricarica — così i POI arrivano senza riavvio
+    /** The other instance wrote the file: read it again, so the POIs come without a restart. Under [fileLock]. */
+    private fun reloadIfChanged() {
         if (file.exists() && file.lastModified() != loadedStamp) {
             pois.clear()
             areas.clear()
@@ -55,20 +60,25 @@ class PoiRepository internal constructor(
             logger?.log("CACHE", "Cache ricaricata da disco: ${pois.size} POI, ${areas.size} aree")
             listCache = null
         }
-        return listCache ?: pois.values.toList().also { listCache = it }
     }
 
+    fun allPois(): List<Poi> = synchronized(fileLock) {
+        reloadIfChanged()
+        listCache ?: pois.values.toList().also { listCache = it }
+    }
+
+    /** How many POIs the cache holds. */
+    fun size(): Int = synchronized(fileLock) { reloadIfChanged(); pois.size }
+
     /** true se il bbox (s,w,n,e) è interamente dentro un'area coperta e fresca. */
-    @Synchronized
-    fun isCovered(bbox: DoubleArray): Boolean {
+    fun isCovered(bbox: DoubleArray): Boolean = synchronized(fileLock) {
+        reloadIfChanged()
         val now = System.currentTimeMillis()
-        return areas.any { a ->
+        areas.any { a ->
             now - a.ts < TTL_MS &&
                 a.s <= bbox[0] && a.w <= bbox[1] && a.n >= bbox[2] && a.e >= bbox[3]
         }
     }
-
-    @Volatile private var fetchInFlight = false
 
     /**
      * Scarica i POI per il bbox se non già coperto. Da chiamare fuori dal main
@@ -78,7 +88,7 @@ class PoiRepository internal constructor(
      */
     fun ensureCovered(bbox: DoubleArray): Boolean {
         if (isCovered(bbox)) return true
-        synchronized(this) {
+        synchronized(fileLock) {
             if (fetchInFlight) return isCovered(bbox)
             fetchInFlight = true
         }
@@ -95,7 +105,7 @@ class PoiRepository internal constructor(
      * replaced without waiting 30 days. Same single-fetch lock as [ensureCovered].
      */
     fun refresh(bbox: DoubleArray): Boolean {
-        synchronized(this) {
+        synchronized(fileLock) {
             if (fetchInFlight) return isCovered(bbox)
             fetchInFlight = true
         }
@@ -116,7 +126,7 @@ class PoiRepository internal constructor(
 
     private fun fetch(bbox: DoubleArray): Boolean {
         return try {
-            val fetched = OverpassClient.fetchDrinkingWater(bbox, transports) { logger?.log("FETCH", it) }
+            val fetched = OverpassClient.fetchDrinkingWater(bbox, transports()) { logger?.log("FETCH", it) }
             merge(bbox, fetched)
             lastFailure = null
             lastFetched = fetched.size
@@ -134,8 +144,8 @@ class PoiRepository internal constructor(
         }
     }
 
-    @Synchronized
-    private fun merge(bbox: DoubleArray, fetched: List<Poi>) {
+    private fun merge(bbox: DoubleArray, fetched: List<Poi>) = synchronized(fileLock) {
+        reloadIfChanged()   // the other instance's areas, saved meanwhile, stay
         fetched.forEach { pois[it.id] = it }
         areas.add(Area(bbox[0], bbox[1], bbox[2], bbox[3], System.currentTimeMillis()))
         // Le aree più vecchie escono per prime; i POI restano (dedup per id)
@@ -165,8 +175,7 @@ class PoiRepository internal constructor(
         }.onFailure { logger?.logError("CACHE", "Cache illeggibile — si riparte vuoti", it) }
     }
 
-    @Synchronized
-    private fun save() {
+    private fun save() {   // under fileLock (merge)
         // Areas are evicted FIFO but POIs never were, so the file grew without
         // bound. A POI outside every retained area can no longer be served
         // (isCovered would trigger a refetch there anyway), so drop it here.
