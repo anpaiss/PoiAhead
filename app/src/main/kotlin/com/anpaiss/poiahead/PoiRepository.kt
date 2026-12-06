@@ -32,6 +32,7 @@ class PoiRepository internal constructor(
     private val pois  = LinkedHashMap<String, Poi>()   // id → poi
     private val areas = mutableListOf<Area>()
     private var loadedStamp = 0L  // lastModified del file al momento del load/save
+    private var loadedGen = 0L    // saveGen at the last load/save of this instance
     /** allPois() as last built: the ticker asks every 5 s, the POIs change only on a fetch or a reload. */
     private var listCache: List<Poi>? = null
 
@@ -44,6 +45,11 @@ class PoiRepository internal constructor(
          */
         private val fileLock = Any()
         @Volatile private var fetchInFlight = false
+        /**
+         * Saves in this process, under [fileLock]: two saves in the same second look alike by lastModified on a
+         * file system with 1 s resolution, the counter does not (Gemini 9.E.6).
+         */
+        private var saveGen = 0L
     }
 
     init {
@@ -53,7 +59,7 @@ class PoiRepository internal constructor(
 
     /** The other instance wrote the file: read it again, so the POIs come without a restart. Under [fileLock]. */
     private fun reloadIfChanged() {
-        if (file.exists() && file.lastModified() != loadedStamp) {
+        if (file.exists() && (file.lastModified() != loadedStamp || loadedGen != saveGen)) {
             pois.clear()
             areas.clear()
             load()
@@ -172,6 +178,7 @@ class PoiRepository internal constructor(
                 pois[poi.id] = poi
             }
             loadedStamp = file.lastModified()
+            loadedGen = saveGen
         }.onFailure { logger?.logError("CACHE", "Cache illeggibile — si riparte vuoti", it) }
     }
 
@@ -206,6 +213,7 @@ class PoiRepository internal constructor(
             tmp.writeText(root.toString())
             if (!tmp.renameTo(file)) { file.writeText(root.toString()); tmp.delete() }
             loadedStamp = file.lastModified()
+            loadedGen = ++saveGen
         }.onFailure { logger?.logError("CACHE", "Salvataggio cache fallito", it) }
     }
 }
