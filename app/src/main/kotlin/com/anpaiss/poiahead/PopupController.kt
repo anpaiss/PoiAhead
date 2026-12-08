@@ -57,6 +57,8 @@ class PopupController(
         private const val AUTO_DISMISS_MS = 25_000L
         private const val COLOR_APPROACHING = "#90CAF9"   // azzurro chiaro su #1A1A1A = 10:1
         private const val COLOR_AWAY        = "#FFB74D"   // ambra = 10:1: "l'hai passata", senza allarmare
+        // The Karoo's radar bar on the left edge (cars behind) stays visible (Andrea, 8/12/2026)
+        private const val RADAR_STRIP = 0.12f
     }
 
     fun canShow(): Boolean = Settings.canDrawOverlays(context)
@@ -187,8 +189,10 @@ class PopupController(
             addView(buttons)
         }
 
+        // Right of the radar strip, with the 4 % margin kept on the right
+        val width = context.resources.displayMetrics.widthPixels
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            width - (width * (RADAR_STRIP + 0.04f)).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // NOT_FOCUSABLE: i tocchi fuori dal popup passano al ride-app;
@@ -196,7 +200,7 @@ class PopupController(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.TOP or Gravity.END
             x = 0
             y = dp(40f).toInt()
             horizontalMargin = 0.04f
