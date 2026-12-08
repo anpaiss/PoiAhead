@@ -5,7 +5,10 @@
 
 # PoiAhead
 
-> **Version 1.2.3** — install the APK from the [latest release](../../releases/latest/download/PoiAhead.apk).
+> **Version 1.3.0** — install the APK from the [latest release](../../releases/latest/download/PoiAhead.apk).
+
+> [!IMPORTANT]
+> **Location is off until you turn it on.** After installing or updating to 1.3.0, open PoiAhead on the Karoo and turn on **Use my location** at the top of the app page. Your position says where you live and where you ride, so whether PoiAhead may use it is your choice, made knowingly. Until you turn it on, it looks up no fountains. See [Privacy and location](#privacy-and-location).
 
 Drinking-water fountains from OpenStreetMap along your ride, on the Hammerhead Karoo. A popup tells you when a fountain is coming up and takes you there with one tap.
 
@@ -25,15 +28,23 @@ Each of the three can be switched off in the app, and the popup alerts also from
 
 ![The Water Ahead data page](docs/page.png)
 
-## What's new in the next version (not released yet)
+## What's new in 1.3.0
+
+**After updating, open PoiAhead on the Karoo and turn on "Use my location".** PoiAhead now asks before using your position, and it starts switched off, also for those who update. Until you turn it on, it looks up no fountains.
+
+Why: your position says where you live and where you ride. Whether an extension may use it should be your choice, made knowingly, not something it takes for granted. So it starts off, and you decide.
 
 - **Feet and miles** when the Karoo's profile is set to imperial: popup, page, alert and the distance options in the settings.
 - **Faster downloads on Wi-Fi**: one request for the whole area instead of up to about a hundred.
+- **The water popup leaves the radar bar visible** on the left edge.
+- **Your location, your choice**: turning "Use my location" off asks first, then deletes your position, Home, the route area, the cached fountains and the logs.
 - **Fixes**
-  - After a navigated route ends, the fountains of the free ride that follows are shown again (they were all treated as a detour from the old route).
+  - After a navigated route ends, the fountains of the free ride that follows are shown again.
   - A fountain that is both an OpenStreetMap fountain and a water POI of your route or account is shown once.
-  - A popup that never appeared, because another extension's popup was on screen, no longer blocks the next one for the cooldown.
+  - A popup that never appeared, because another popup was on screen, no longer blocks the next one.
   - The app and the extension no longer overwrite each other's downloaded areas.
+
+Updating keeps the settings. The fountains are downloaded again after you turn the switch on.
 
 ## What's new in 1.2.3
 
