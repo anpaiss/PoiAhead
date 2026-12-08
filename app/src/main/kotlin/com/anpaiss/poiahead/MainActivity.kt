@@ -16,6 +16,7 @@ import android.widget.CheckBox
 import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import io.hammerhead.karooext.KarooSystemService
 
 /** Impostazioni: superfici attive, deviazione massima, permesso overlay. */
@@ -44,6 +45,29 @@ class MainActivity : AppCompatActivity() {
             R.id.rb_radius_10 to 10_000, R.id.rb_radius_25 to 25_000, R.id.rb_radius_50 to 50_000,
         ).forEach { (id, m) -> findViewById<android.widget.RadioButton>(id).text = PopupDistance.option(m.toDouble()) }
         karoo = KarooSystemService(applicationContext).also { it.connect { } }
+
+        // Location first: nothing uses the position until the rider turns this on
+        val swLocation = findViewById<SwitchCompat>(R.id.sw_location)
+        swLocation.isChecked = prefs.locationConsent
+        showLocationState(revoked = false)
+        swLocation.setOnCheckedChangeListener { _, on ->
+            prefs.locationConsent = on
+            if (on) {
+                showLocationState(revoked = false)
+                checkHomeArea()
+            } else {
+                // Revoked: everything saved from the position goes now, not at the next ride
+                Thread {
+                    forgetLocationData(applicationContext, prefs, repo)
+                    runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        showLocationState(revoked = true)
+                        checkHomeArea()
+                        refreshStatus()
+                    }
+                }.start()
+            }
+        }
 
         val cbPopup = findViewById<CheckBox>(R.id.cb_popup)
         val cbBeep  = findViewById<CheckBox>(R.id.cb_beep)
@@ -145,11 +169,23 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btn_preload_route).setOnClickListener {
             val bbox = prefs.currentRouteBbox
-            if (bbox == null) {
+            if (!prefs.locationConsent) {
+                showPreloadResult(getString(R.string.location_needed))
+            } else if (bbox == null) {
                 showPreloadResult(getString(R.string.preload_no_route))
             } else {
                 runPreload("route attiva") { bbox }
             }
+        }
+    }
+
+    private fun showLocationState(revoked: Boolean) {
+        findViewById<TextView>(R.id.tv_location_state).text = when {
+            prefs.locationConsent -> getString(R.string.location_on,
+                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                    .format(java.util.Date(prefs.locationConsentAt)))
+            revoked -> getString(R.string.location_revoked)
+            else -> getString(R.string.location_off)
         }
     }
 
@@ -234,6 +270,10 @@ class MainActivity : AppCompatActivity() {
      */
     private fun checkHomeArea() {
         val tvHome = findViewById<TextView>(R.id.tv_home_area)
+        if (!prefs.locationConsent) {
+            tvHome.text = getString(R.string.home_area_location_off)
+            return
+        }
         val home = prefs.homeLocation
         if (home == null) {
             tvHome.text = getString(R.string.home_area_none)

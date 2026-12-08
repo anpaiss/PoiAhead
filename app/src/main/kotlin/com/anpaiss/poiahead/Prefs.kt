@@ -9,6 +9,24 @@ class Prefs(context: Context) {
     val sp: SharedPreferences =
         context.getSharedPreferences("poi_ahead_settings", Context.MODE_PRIVATE)
 
+    /** The rider allowed the use of the position. Off until asked; read live, so turning it off works at once. */
+    var locationConsent: Boolean
+        get() = sp.getBoolean(KEY_LOCATION_CONSENT, false)
+        set(v) {
+            sp.edit().putBoolean(KEY_LOCATION_CONSENT, v)
+                .putLong(KEY_LOCATION_CONSENT_AT, if (v) System.currentTimeMillis() else 0L).apply()
+        }
+
+    /** When the consent was given (ms), 0 when it is off. */
+    val locationConsentAt: Long
+        get() = sp.getLong(KEY_LOCATION_CONSENT_AT, 0L)
+
+    /** Removes every position and area saved here. */
+    fun clearLocationData() {
+        sp.edit().remove(KEY_LAST_LAT).remove(KEY_LAST_LNG).remove(KEY_ROUTE_BBOX)
+            .remove(KEY_HOME_LAT).remove(KEY_HOME_LNG).apply()
+    }
+
     var popupEnabled: Boolean
         get() = sp.getBoolean(KEY_POPUP, true)
         set(v) { sp.edit().putBoolean(KEY_POPUP, v).apply() }
@@ -54,6 +72,7 @@ class Prefs(context: Context) {
             return if (v.size == 4) v.toDoubleArray() else null
         }
         set(v) {
+            if (v != null && !locationConsent) return   // no consent: nothing from the route is kept
             sp.edit().putString(KEY_ROUTE_BBOX, v?.joinToString(",")).apply()
         }
 
@@ -65,6 +84,7 @@ class Prefs(context: Context) {
             return lat to lng
         }
         set(v) {
+            if (v != null && !locationConsent) return   // no consent: the Home position is not kept
             sp.edit()
                 .putString(KEY_HOME_LAT, v?.first?.toString())
                 .putString(KEY_HOME_LNG, v?.second?.toString())
@@ -79,6 +99,7 @@ class Prefs(context: Context) {
             return lat to lng
         }
         set(v) {
+            if (v != null && !locationConsent) return   // no consent: no position is kept
             sp.edit()
                 .putString(KEY_LAST_LAT, v?.first?.toString())
                 .putString(KEY_LAST_LNG, v?.second?.toString())
@@ -99,5 +120,18 @@ class Prefs(context: Context) {
         const val KEY_ROUTE_BBOX = "route_bbox"
         const val KEY_HOME_LAT = "home_lat"
         const val KEY_HOME_LNG = "home_lng"
+        const val KEY_LOCATION_CONSENT = "location_consent"
+        const val KEY_LOCATION_CONSENT_AT = "location_consent_at"
     }
+}
+
+/**
+ * Deletes everything saved from the rider's position, route or Home: the saved positions and route area, the
+ * fountain cache with its areas, and the logs (they hold positions). Off the main thread.
+ */
+fun forgetLocationData(context: Context, prefs: Prefs, repo: PoiRepository) {
+    prefs.clearLocationData()
+    repo.clear()
+    PoiAheadLogger.deleteFiles(context)
+    SampleLog.deleteFiles(context)
 }

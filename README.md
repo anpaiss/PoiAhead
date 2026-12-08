@@ -100,11 +100,20 @@ Distances are straight-line. A fountain just behind you is as "close" as one ahe
 
 The network is used for the Overpass download only: the Karoo's Wi‑Fi, or the phone through the companion app, which is enough to cover a new area during a ride. Nothing else leaves the device.
 
+## Privacy and location
+
+PoiAhead asks before using your location. Until you turn on **Use my location** at the top of the app, it ignores the Karoo's position, the route and the Home POI, downloads nothing and saves nothing: the page says *Location off* and no popup fires.
+
+- **What it uses.** During a ride, the Karoo's position, the route you load and the Home POI of your Karoo account, to find drinking water ahead.
+- **What it sends.** To public OpenStreetMap servers (Overpass), only the areas around your route, your position and your Home, so they answer with the fountains there. No name, no account, nothing to the developer.
+- **What it keeps on the Karoo.** The fountains found and the areas asked (so it does not ask again), your last position, the route's area, your Home position, and the logs (`poi_ahead.log`, `poi_ahead_samples.csv`), which hold positions.
+- **Turning it off.** PoiAhead stops using your position at once, without a restart, and deletes all of the above.
+
 ## Install
 
 1. Download [`PoiAhead.apk`](../../releases/latest/download/PoiAhead.apk) from the latest release.
 2. Sideload it onto the Karoo, for example with `adb install -r PoiAhead.apk`, or copy it to the device and open it there.
-3. Open **PoiAhead** from the app list and grant the **overlay permission** when asked: the popup is a window drawn over the ride screen and the Karoo does not allow it by default. **TEST POPUP** shows a sample popup three seconds later, time enough to go back to the ride screen and see it where it will really appear.
+3. Open **PoiAhead** from the app list, turn on **Use my location** at the top (see [Privacy and location](#privacy-and-location)) and grant the **overlay permission** when asked: the popup is a window drawn over the ride screen and the Karoo does not allow it by default. **TEST POPUP** shows a sample popup three seconds later, time enough to go back to the ride screen and see it where it will really appear.
 4. With the Karoo on Wi‑Fi, the status at the bottom of the app shows the Home area downloaded and the number of cached fountains.
 5. Optionally, in the Karoo profile editor, add a data page with the single field *Water Ahead* from the PoiAhead extension.
 
@@ -116,6 +125,7 @@ It is not on the Hammerhead app store, but once installed it appears in the Karo
 
 ## Settings
 
+- **Use my location**: on top, off until you turn it on; off again deletes what was saved from your position.
 - **Popup alerts**, **Beep with popup**, **Map icons**, **Data page**: the three surfaces, independent.
 - **Max detour**, **Alert distance**, **No alerts for the first…**: the rules above.
 - **Home radius**: the area around the Home POI kept in the cache.

@@ -44,6 +44,13 @@ class SampleLog(context: Context) {
         private const val MAX_SIZE_BYTES = 4 * 1024 * 1024L
         private const val LOGCAT_TAG     = "PoiAheadSamples"
 
+        /** Every row holds a position: both files go when the location is turned off. */
+        fun deleteFiles(context: Context) {
+            val dir = context.getExternalFilesDir(null) ?: context.filesDir
+            File(dir, "poi_ahead_samples.csv").delete()
+            File(dir, "poi_ahead_samples.old.csv").delete()
+        }
+
         const val COLUMNS =
             "t_ms,ride_state,pos_src,lat,lng," +
             "route_pos_karoo_m,on_route,rejoin_active,route_len_m," +

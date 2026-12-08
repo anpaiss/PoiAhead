@@ -18,14 +18,18 @@ class PoiRepository internal constructor(
     private val logger: PoiAheadLogger?,
     /** Tried in order, the order asked at each download ([Transports.ordered]); see [HttpTransport]. */
     private val transports: () -> List<HttpTransport>,
+    /** The rider's location consent, asked before every download and again before its result is kept. */
+    private val allowed: () -> Boolean = { true },
 ) {
-    internal constructor(file: File, logger: PoiAheadLogger?, transports: List<HttpTransport>) : this(file, logger, { transports })
+    internal constructor(
+        file: File, logger: PoiAheadLogger?, transports: List<HttpTransport>, allowed: () -> Boolean = { true },
+    ) : this(file, logger, { transports }, allowed)
 
     constructor(
         context: Context,
         logger: PoiAheadLogger,
         transports: () -> List<HttpTransport>,
-    ) : this(File(context.filesDir, "poi_cache.json"), logger, transports)
+    ) : this(File(context.filesDir, "poi_cache.json"), logger, transports, Prefs(context).let { p -> { p.locationConsent } })
 
     private data class Area(val s: Double, val w: Double, val n: Double, val e: Double, val ts: Long)
 
@@ -59,7 +63,12 @@ class PoiRepository internal constructor(
 
     /** The other instance wrote the file: read it again, so the POIs come without a restart. Under [fileLock]. */
     private fun reloadIfChanged() {
-        if (file.exists() && (file.lastModified() != loadedStamp || loadedGen != saveGen)) {
+        if (!file.exists()) {
+            // Deleted by the other instance (location turned off): nothing from it stays in memory
+            if (pois.isNotEmpty() || areas.isNotEmpty()) { pois.clear(); areas.clear(); listCache = null }
+            return
+        }
+        if (file.lastModified() != loadedStamp || loadedGen != saveGen) {
             pois.clear()
             areas.clear()
             load()
@@ -131,9 +140,10 @@ class PoiRepository internal constructor(
         private set
 
     private fun fetch(bbox: DoubleArray): Boolean {
+        if (!allowed()) return false   // no consent: no area leaves the Karoo
         return try {
             val fetched = OverpassClient.fetchDrinkingWater(bbox, transports()) { logger?.log("FETCH", it) }
-            merge(bbox, fetched)
+            if (!merge(bbox, fetched)) return false
             lastFailure = null
             lastFetched = fetched.size
             logger?.log("FETCH", "Overpass: ${fetched.size} POI per bbox " +
@@ -150,7 +160,9 @@ class PoiRepository internal constructor(
         }
     }
 
-    private fun merge(bbox: DoubleArray, fetched: List<Poi>) = synchronized(fileLock) {
+    /** false when the consent was withdrawn during the download: the answer is dropped. */
+    private fun merge(bbox: DoubleArray, fetched: List<Poi>): Boolean = synchronized(fileLock) {
+        if (!allowed()) return@synchronized false
         reloadIfChanged()   // the other instance's areas, saved meanwhile, stay
         fetched.forEach { pois[it.id] = it }
         areas.add(Area(bbox[0], bbox[1], bbox[2], bbox[3], System.currentTimeMillis()))
@@ -158,6 +170,17 @@ class PoiRepository internal constructor(
         while (areas.size > MAX_AREAS) areas.removeAt(0)
         save()
         listCache = null
+        true
+    }
+
+    /** Deletes the cache file and empties memory: the location was turned off. */
+    fun clear() = synchronized(fileLock) {
+        file.delete()
+        File(file.parent, file.name + ".tmp").delete()
+        pois.clear()
+        areas.clear()
+        listCache = null
+        logger?.log("CACHE", "Cache cancellata (posizione disattivata)")
     }
 
     private fun load() {

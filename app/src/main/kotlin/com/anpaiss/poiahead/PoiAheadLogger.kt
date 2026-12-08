@@ -25,6 +25,13 @@ class PoiAheadLogger(context: Context) {
 
         private const val MAX_SIZE_BYTES = 1024 * 1024L  // 1 MB
         private const val LOGCAT_TAG     = "PoiAhead"
+
+        /** The log and its old generation: they hold positions, so they go when the location is turned off. */
+        fun deleteFiles(context: Context) {
+            val dir = context.getExternalFilesDir(null) ?: context.filesDir
+            File(dir, "poi_ahead.log").delete()
+            File(dir, "poi_ahead.old.log").delete()
+        }
     }
 
     init {

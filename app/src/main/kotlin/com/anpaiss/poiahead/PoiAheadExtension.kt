@@ -97,6 +97,8 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
     @Volatile private var rideActive = false
     @Volatile private var rideDistanceM = -1.0
     @Volatile private var lastRoutePolyline = ""
+    /** The consent as the last tick saw it: null before the first tick. */
+    private var consentSeen: Boolean? = null
 
     // Anti-spam popup: per ogni POI l'orario dell'ultimo avviso (ri-arma dopo
     // REARM_MS: nei giri andata/ritorno la stessa fontana torna utile) + cooldown
@@ -176,6 +178,7 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         consumerIds += karooSystem.addConsumer(
             OnNavigationState.Params, { _ -> }, {}
         ) { event: OnNavigationState ->
+            if (!prefs.locationConsent) return@addConsumer   // no consent: the route is not used
             val nav = event.state
             val navName = nav::class.simpleName ?: "?"
             if (navName != lastNavStateName) {
@@ -233,6 +236,7 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
 
         // ── Posizione ─────────────────────────────────────────────────────────
         consumerIds += karooSystem.addConsumer({ _ -> }, {}) { event: OnLocationChanged ->
+            if (!prefs.locationConsent) return@addConsumer   // no consent: the fix is dropped, nothing kept
             if (lastLocation == null) {
                 logger.log("GPS  ", "Primo fix: %.5f, %.5f".format(event.lat, event.lng))
             }
@@ -250,7 +254,7 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
             }
             accountPois = others.map { toPoi(it, PoiSource.ACCOUNT) }
             val home = event.pois.firstOrNull { it.type == Symbol.POI.Types.HOME }
-            if (home != null) {
+            if (home != null && prefs.locationConsent) {
                 if (prefs.homeLocation?.first != home.lat) {
                     logger.log("POI  ", "Home dell'account: %.5f, %.5f (${event.pois.size} POI account)"
                         .format(home.lat, home.lng))
@@ -341,6 +345,16 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
     }
 
     private fun tick() {
+        // Read every tick, so turning the location off in the app works at once, without a restart
+        val consent = prefs.locationConsent
+        if (!consent) {
+            if (consentSeen != false) forgetPosition(wasOn = consentSeen == true)
+            consentSeen = false
+            pageState.value = PoiPageState(enabled = prefs.pageEnabled, status = "Location off")
+            return
+        }
+        consentSeen = true
+
         // Per mappa e pagina dati basta una posizione qualsiasi (fallback Home);
         // i popup invece richiedono un fix GPS reale (gpsPos), vedi maybeAlert.
         val gpsPos = lastLocation
@@ -692,8 +706,38 @@ class PoiAheadExtension : KarooExtension("poi-ahead", BuildConfig.VERSION_NAME) 
         )
     }
 
+    /**
+     * The location was turned off: everything this service holds from the position or the route goes, and the
+     * popup and the map icons with it. Turned off while running, the files go too, after any last write of ours.
+     */
+    private fun forgetPosition(wasOn: Boolean) {
+        lastLocation = null
+        lastSavedPos = null
+        lastAroundFetchMs = 0L
+        lastRoutePolyline = ""
+        routePoints = emptyList()
+        projRoute = null
+        projections = emptyMap()
+        projectedKey = ""
+        routePois = emptyList()
+        routePoiList = emptyList()
+        routePoiAlong = emptyMap()
+        nearbyCache = emptyList()
+        nearbyKey = null
+        nearbyOsm = null
+        merged = emptyList()
+        mergedKey = null
+        mapState.value = emptyList()
+        popup.hide()
+        if (wasOn) {
+            forgetLocationData(applicationContext, prefs, repo)
+            logger.log("SYS  ", "Posizione disattivata: dati di posizione cancellati")
+        }
+    }
+
     /** Copre l'area attorno al POI Home col raggio scelto. No-op se già in cache. */
     private fun ensureHomeCoverage() {
+        if (!prefs.locationConsent) return
         val home = prefs.homeLocation ?: return
         val bbox = GeoUtils.bboxOf(listOf(home), prefs.preloadRadiusKm * 1000.0) ?: return
         if (repo.isCovered(bbox)) return

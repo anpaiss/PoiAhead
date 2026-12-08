@@ -7,6 +7,16 @@
     <string name="switches_name">Switches</string>
     <string name="switches_desc">Tap the field to switch PoiAhead and the other extensions on or off during the ride</string>
 
+    <!-- Location consent: asked before the position is used -->
+    <string name="settings_location">LOCATION</string>
+    <string name="location_notice">PoiAhead needs your permission. During a ride it uses your Karoo\'s position, the route you load and the Home saved on your Karoo account to find drinking water ahead. To do that it asks public OpenStreetMap servers (Overpass) for the fountains in the areas around your route, your position and your Home, sending only those areas (no name, no account). It keeps on the Karoo the fountains found and the areas asked, so it does not ask again, plus your last position and a log for troubleshooting. Nothing is sent to the developer. Turn this off at any time: PoiAhead stops using your position at once and deletes what it saved.</string>
+    <string name="location_switch">Use my location</string>
+    <string name="location_on">On since %1$s. PoiAhead uses your position during rides.</string>
+    <string name="location_off">Off. PoiAhead does not use your position: no alerts, map icons or water list.</string>
+    <string name="location_revoked">Off. Your last position, Home, route area, saved fountains and logs were deleted.</string>
+    <string name="location_needed">Location is off — turn on \"Use my location\" at the top first.</string>
+    <string name="home_area_location_off">Home area: not downloaded, location is off</string>
+
     <!-- Settings screen -->
     <string name="settings_display">DISPLAY</string>
     <string name="settings_popup">Popup alerts</string>

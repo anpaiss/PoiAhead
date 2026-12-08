@@ -176,4 +176,42 @@ class PoiRepositoryTest {
         assertTrue(app.isCovered(bboxB))
         assertEquals(2, app.size())
     }
+
+    @Test
+    fun `without location consent nothing is asked`() {
+        val t = FakeTransport(listOf(overpass(1L to null)).iterator())
+        val r = PoiRepository(File(tmp.root, "poi_cache.json"), null, listOf(t)) { false }
+        assertFalse(r.ensureCovered(bboxA))
+        assertEquals(0, t.calls)
+        assertTrue(r.allPois().isEmpty())
+    }
+
+    @Test
+    fun `consent withdrawn during a download drops the answer`() {
+        var consent = true
+        val t = object : HttpTransport {
+            override val name = "fake"
+            override val maxResponseBytes: Int? = null
+            override fun post(url: String, formBody: String, timeoutMs: Int): ByteArray {
+                consent = false
+                return overpass(1L to null).toByteArray()
+            }
+        }
+        val file = File(tmp.root, "poi_cache.json")
+        val r = PoiRepository(file, null, listOf(t)) { consent }
+        assertFalse(r.ensureCovered(bboxA))
+        assertTrue(r.allPois().isEmpty())
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun `a cache cleared by the other instance empties this one too`() {
+        val file = File(tmp.root, "poi_cache.json")
+        val extension = repo(overpass(1L to "Fontana"), file = file)
+        assertTrue(extension.ensureCovered(bboxA))
+        repo(file = file).clear()
+        assertFalse(file.exists())
+        assertTrue(extension.allPois().isEmpty())
+        assertFalse(extension.isCovered(bboxA))
+    }
 }
