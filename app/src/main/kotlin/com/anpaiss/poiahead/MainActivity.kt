@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.RadioGroup
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import io.hammerhead.karooext.KarooSystemService
@@ -50,24 +51,41 @@ class MainActivity : AppCompatActivity() {
         val swLocation = findViewById<SwitchCompat>(R.id.sw_location)
         swLocation.isChecked = prefs.locationConsent
         showLocationState(revoked = false)
-        swLocation.setOnCheckedChangeListener { _, on ->
-            prefs.locationConsent = on
+        lateinit var onLocationChanged: android.widget.CompoundButton.OnCheckedChangeListener
+        onLocationChanged = android.widget.CompoundButton.OnCheckedChangeListener { _, on ->
             if (on) {
+                prefs.locationConsent = true
                 showLocationState(revoked = false)
                 checkHomeArea()
-            } else {
-                // Revoked: everything saved from the position goes now, not at the next ride
-                Thread {
-                    forgetLocationData(applicationContext, prefs, repo)
-                    runOnUiThread {
-                        if (isDestroyed) return@runOnUiThread
-                        showLocationState(revoked = true)
-                        checkHomeArea()
-                        refreshStatus()
-                    }
-                }.start()
+                return@OnCheckedChangeListener
             }
+            // Turning it off deletes data: the rider confirms first, or the switch goes back on untouched
+            fun keepOn() {
+                swLocation.setOnCheckedChangeListener(null)
+                swLocation.isChecked = true
+                swLocation.setOnCheckedChangeListener(onLocationChanged)
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.location_off_confirm_title)
+                .setMessage(R.string.location_off_confirm_message)
+                .setPositiveButton(R.string.location_off_confirm_yes) { _, _ ->
+                    prefs.locationConsent = false
+                    // Revoked: everything saved from the position goes now, not at the next ride
+                    Thread {
+                        forgetLocationData(applicationContext, prefs, repo)
+                        runOnUiThread {
+                            if (isDestroyed) return@runOnUiThread
+                            showLocationState(revoked = true)
+                            checkHomeArea()
+                            refreshStatus()
+                        }
+                    }.start()
+                }
+                .setNegativeButton(R.string.location_off_confirm_no) { _, _ -> keepOn() }
+                .setOnCancelListener { keepOn() }
+                .show()
         }
+        swLocation.setOnCheckedChangeListener(onLocationChanged)
 
         val cbPopup = findViewById<CheckBox>(R.id.cb_popup)
         val cbBeep  = findViewById<CheckBox>(R.id.cb_beep)

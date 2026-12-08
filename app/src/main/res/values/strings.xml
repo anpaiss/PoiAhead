@@ -15,6 +15,10 @@
     <string name="location_off">Off. PoiAhead does not use your position: no alerts, map icons or water list.</string>
     <string name="location_revoked">Off. Your last position, Home, route area, saved fountains and logs were deleted.</string>
     <string name="location_needed">Location is off — turn on \"Use my location\" at the top first.</string>
+    <string name="location_off_confirm_title">Turn off location?</string>
+    <string name="location_off_confirm_message">PoiAhead will stop using your position and delete your last position, your Home, the fountains saved around your routes and the troubleshooting logs. This cannot be undone.</string>
+    <string name="location_off_confirm_yes">Turn off and delete</string>
+    <string name="location_off_confirm_no">Keep it on</string>
     <string name="home_area_location_off">Home area: not downloaded, location is off</string>
 
     <!-- Settings screen -->
